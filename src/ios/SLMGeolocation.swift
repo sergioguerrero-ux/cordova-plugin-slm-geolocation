@@ -5,6 +5,7 @@ import CoreLocation
     private var locationManager: CLLocationManager?
     private var currentPositionCallbackId: String?
     private var watchCallbackId: String?
+    private var pendingAction: String?
 
     override func pluginInitialize() {
         locationManager = CLLocationManager()
@@ -25,9 +26,10 @@ import CoreLocation
             locationManager?.desiredAccuracy = kCLLocationAccuracyHundredMeters
         }
 
-        let status = locationManager?.authorizationStatus ?? .notDetermined
+        let status = CLLocationManager.authorizationStatus()
 
         if status == .notDetermined {
+            pendingAction = "getCurrentPosition"
             locationManager?.requestWhenInUseAuthorization()
         } else if status == .denied || status == .restricted {
             sendError("Permiso de ubicación denegado. Actívalo en Configuración.", callbackId: command.callbackId)
@@ -53,9 +55,10 @@ import CoreLocation
         let distanceFilter = options["distanceFilter"] as? Double ?? 10.0
         locationManager?.distanceFilter = distanceFilter
 
-        let status = locationManager?.authorizationStatus ?? .notDetermined
+        let status = CLLocationManager.authorizationStatus()
 
         if status == .notDetermined {
+            pendingAction = "watchPosition"
             locationManager?.requestWhenInUseAuthorization()
         } else if status == .denied || status == .restricted {
             sendError("Permiso de ubicación denegado. Actívalo en Configuración.", callbackId: command.callbackId)
@@ -110,16 +113,17 @@ import CoreLocation
         }
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
+    // Compatible con iOS 11+ (usa el delegate method antiguo)
+    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
         guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
 
-        if currentPositionCallbackId != nil {
+        if pendingAction == "getCurrentPosition" && currentPositionCallbackId != nil {
             manager.requestLocation()
         }
-        if watchCallbackId != nil {
+        if pendingAction == "watchPosition" && watchCallbackId != nil {
             manager.startUpdatingLocation()
         }
+        pendingAction = nil
     }
 
     // MARK: - Helpers
