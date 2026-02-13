@@ -1,0 +1,48 @@
+{
+    "name": "cordova-plugin-slm-geolocation",
+    "version": "1.0.0",
+    "description": "Cordova plugin for GPS geolocation on iOS and Android with continuous tracking support",
+    "main": "www/SLMGeolocation.js",
+    "scripts": {
+        "test": "echo \"Error: no test specified\" && exit 1"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/sergioguerrero-ux/cordova-plugin-slm-geolocation.git"
+    },
+    "keywords": [
+        "cordova",
+        "plugin",
+        "geolocation",
+        "gps",
+        "location",
+        "tracking",
+        "ecosystem:cordova",
+        "cordova-android",
+        "cordova-ios"
+    ],
+    "engines": {
+        "cordovaDependencies": {
+            ">=8.0.0": {
+                "cordova-android": ">=9.0.0",
+                "cordova-ios": ">=6.0.0"
+            }
+        }
+    },
+    "author": "Sergio Guerrero",
+    "license": "MIT",
+    "bugs": {
+        "url": "https://github.com/sergioguerrero-ux/cordova-plugin-slm-geolocation/issues"
+    },
+    "homepage": "https://github.com/sergioguerrero-ux/cordova-plugin-slm-geolocation#readme",
+    "cordova": {
+        "id": "cordova-plugin-slm-geolocation",
+        "platforms": [
+            "android",
+            "ios"
+        ]
+    },
+    "peerDependencies": {
+        "cordova": ">=8.0.0"
+    }
+}

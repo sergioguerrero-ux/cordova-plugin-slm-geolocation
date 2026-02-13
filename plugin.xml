@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    id="cordova-plugin-slm-geolocation"
+    version="1.0.0">
+
+    <name>SLM Geolocation</name>
+    <description>Plugin de geolocalización para iOS y Android con soporte de tracking continuo</description>
+    <license>MIT</license>
+    <keywords>cordova,plugin,geolocation,gps,location,slm</keywords>
+    <repo>https://github.com/sergioguerrero-ux/cordova-plugin-slm-geolocation.git</repo>
+    <issue>https://github.com/sergioguerrero-ux/cordova-plugin-slm-geolocation/issues</issue>
+
+    <js-module src="www/SLMGeolocation.js" name="SLMGeolocation">
+        <clobbers target="SLMGeolocation" />
+    </js-module>
+
+    <!-- ==================== iOS ==================== -->
+    <platform name="ios">
+        <preference name="SWIFTVERSION" default="5.0" />
+
+        <config-file target="config.xml" parent="/*">
+            <feature name="SLMGeolocation">
+                <param name="ios-package" value="SLMGeolocation" />
+            </feature>
+        </config-file>
+
+        <config-file target="*-Info.plist" parent="NSLocationWhenInUseUsageDescription">
+            <string>Esta app necesita acceder a tu ubicación para brindarte servicios basados en localización.</string>
+        </config-file>
+        <config-file target="*-Info.plist" parent="NSLocationAlwaysAndWhenInUseUsageDescription">
+            <string>Esta app necesita acceder a tu ubicación en segundo plano para tracking continuo.</string>
+        </config-file>
+
+        <source-file src="src/ios/SLMGeolocation.swift" />
+
+        <framework src="CoreLocation.framework" />
+    </platform>
+
+    <!-- ==================== Android ==================== -->
+    <platform name="android">
+        <config-file target="res/xml/config.xml" parent="/*">
+            <feature name="SLMGeolocation">
+                <param name="android-package" value="com.slm.geolocation.SLMGeolocation" />
+            </feature>
+        </config-file>
+
+        <config-file target="AndroidManifest.xml" parent="/*">
+            <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+            <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+        </config-file>
+
+        <source-file src="src/android/SLMGeolocation.java"
+                     target-dir="src/com/slm/geolocation" />
+
+        <framework src="com.google.android.gms:play-services-location:21.0.1" />
+    </platform>
+
+</plugin>
