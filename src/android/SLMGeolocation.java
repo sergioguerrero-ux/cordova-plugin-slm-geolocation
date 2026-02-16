@@ -1,10 +1,13 @@
 package com.slm.geolocation;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.google.android.gms.location.FusedLocationProviderClient;
@@ -26,6 +29,7 @@ public class SLMGeolocation extends CordovaPlugin {
     private static final String TAG = "SLMGeolocation";
     private static final int PERMISSION_REQUEST_CURRENT = 100;
     private static final int PERMISSION_REQUEST_WATCH = 101;
+    private static final int PERMISSION_REQUEST_EXPLICIT = 102;
     private static final String[] LOCATION_PERMISSIONS = {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -34,6 +38,7 @@ public class SLMGeolocation extends CordovaPlugin {
     private FusedLocationProviderClient fusedLocationClient;
     private CallbackContext currentPositionCallback;
     private CallbackContext watchCallback;
+    private CallbackContext permissionCallback;
     private LocationCallback watchLocationCallback;
     private JSONObject pendingOptions;
 
@@ -55,6 +60,15 @@ public class SLMGeolocation extends CordovaPlugin {
                 return true;
             case "clearWatch":
                 clearWatch(callbackContext);
+                return true;
+            case "requestPermission":
+                requestPermission(callbackContext);
+                return true;
+            case "getPermissionStatus":
+                getPermissionStatus(callbackContext);
+                return true;
+            case "openLocationSettings":
+                openLocationSettings(callbackContext);
                 return true;
             default:
                 return false;
@@ -172,6 +186,133 @@ public class SLMGeolocation extends CordovaPlugin {
     }
 
     // ============================================
+    // requestPermission
+    // ============================================
+
+    private void requestPermission(CallbackContext callbackContext) {
+        if (hasLocationPermission()) {
+            // Ya tiene permiso
+            try {
+                JSONObject result = new JSONObject();
+                result.put("status", "granted");
+                result.put("openedSettings", false);
+                result.put("message", "Permiso de ubicación ya concedido");
+                callbackContext.success(result);
+            } catch (JSONException e) {
+                callbackContext.error(e.getMessage());
+            }
+            return;
+        }
+
+        // Verificar si debemos mostrar el rationale (fue denegado antes pero puede reintentar)
+        boolean shouldShowRationale = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            shouldShowRationale = cordova.getActivity()
+                .shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+
+        // Si nunca se pidió O si se puede volver a pedir → mostrar popup nativo
+        // Si shouldShowRationale es false Y no tiene permiso → "Don't ask again" → abrir Settings
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            // Pre-Marshmallow: permisos se dan en install
+            try {
+                JSONObject result = new JSONObject();
+                result.put("status", hasLocationPermission() ? "granted" : "denied");
+                result.put("openedSettings", false);
+                result.put("message", "Pre-Android 6.0");
+                callbackContext.success(result);
+            } catch (JSONException e) {
+                callbackContext.error(e.getMessage());
+            }
+            return;
+        }
+
+        // Guardar callback y pedir permiso
+        permissionCallback = callbackContext;
+        cordova.requestPermissions(this, PERMISSION_REQUEST_EXPLICIT, LOCATION_PERMISSIONS);
+    }
+
+    // ============================================
+    // getPermissionStatus
+    // ============================================
+
+    private void getPermissionStatus(CallbackContext callbackContext) {
+        try {
+            boolean hasPermission = hasLocationPermission();
+
+            // Verificar si location services está habilitado
+            android.location.LocationManager locationManager =
+                (android.location.LocationManager) cordova.getActivity()
+                    .getSystemService(android.content.Context.LOCATION_SERVICE);
+            boolean gpsEnabled = locationManager.isProviderEnabled(
+                android.location.LocationManager.GPS_PROVIDER);
+            boolean networkEnabled = locationManager.isProviderEnabled(
+                android.location.LocationManager.NETWORK_PROVIDER);
+
+            String status;
+            if (hasPermission) {
+                status = "granted";
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                       cordova.getActivity().shouldShowRequestPermissionRationale(
+                           Manifest.permission.ACCESS_FINE_LOCATION)) {
+                status = "denied";  // Denied but can ask again
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                status = "deniedPermanently"; // "Don't ask again" or never asked
+            } else {
+                status = hasPermission ? "granted" : "denied";
+            }
+
+            JSONObject result = new JSONObject();
+            result.put("status", status);
+            result.put("locationServicesEnabled", gpsEnabled || networkEnabled);
+            result.put("gpsEnabled", gpsEnabled);
+            result.put("networkLocationEnabled", networkEnabled);
+            result.put("canRequest", !hasPermission && (
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                !status.equals("deniedPermanently")
+            ));
+
+            callbackContext.success(result);
+
+        } catch (Exception e) {
+            callbackContext.error("Error: " + e.getMessage());
+        }
+    }
+
+    // ============================================
+    // openLocationSettings
+    // ============================================
+
+    private void openLocationSettings(CallbackContext callbackContext) {
+        try {
+            // Abrir la configuración de ubicación del dispositivo
+            Intent intent = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+            cordova.getActivity().startActivity(intent);
+
+            JSONObject result = new JSONObject();
+            result.put("opened", true);
+            result.put("message", "Se abrió la configuración de ubicación");
+            callbackContext.success(result);
+
+        } catch (Exception e) {
+            // Fallback: abrir configuración general de la app
+            try {
+                Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.fromParts("package",
+                    cordova.getActivity().getPackageName(), null));
+                cordova.getActivity().startActivity(intent);
+
+                JSONObject result = new JSONObject();
+                result.put("opened", true);
+                result.put("message", "Se abrió la configuración de la app");
+                callbackContext.success(result);
+            } catch (Exception e2) {
+                callbackContext.error("No se pudo abrir configuración: " + e2.getMessage());
+            }
+        }
+    }
+
+    // ============================================
     // Permission handling
     // ============================================
 
@@ -196,6 +337,46 @@ public class SLMGeolocation extends CordovaPlugin {
             } else if (watchCallback != null) {
                 watchCallback.error("Permiso de ubicación denegado por el usuario.");
                 watchCallback = null;
+            }
+        } else if (requestCode == PERMISSION_REQUEST_EXPLICIT) {
+            if (permissionCallback != null) {
+                if (granted) {
+                    JSONObject result = new JSONObject();
+                    result.put("status", "granted");
+                    result.put("openedSettings", false);
+                    result.put("message", "Permiso concedido");
+                    permissionCallback.success(result);
+                } else {
+                    // Verificar si es "Don't ask again"
+                    boolean shouldShowRationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        cordova.getActivity().shouldShowRequestPermissionRationale(
+                            Manifest.permission.ACCESS_FINE_LOCATION);
+
+                    if (!shouldShowRationale) {
+                        // "Don't ask again" → abrir Settings
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            intent.setData(Uri.fromParts("package",
+                                cordova.getActivity().getPackageName(), null));
+                            cordova.getActivity().startActivity(intent);
+                        } catch (Exception e) {
+                            Log.e(TAG, "Error opening settings: " + e.getMessage());
+                        }
+
+                        JSONObject result = new JSONObject();
+                        result.put("status", "deniedPermanently");
+                        result.put("openedSettings", true);
+                        result.put("message", "Permiso denegado permanentemente. Se abrió Configuración.");
+                        permissionCallback.success(result);
+                    } else {
+                        JSONObject result = new JSONObject();
+                        result.put("status", "denied");
+                        result.put("openedSettings", false);
+                        result.put("message", "Permiso denegado por el usuario");
+                        permissionCallback.success(result);
+                    }
+                }
+                permissionCallback = null;
             }
         }
     }

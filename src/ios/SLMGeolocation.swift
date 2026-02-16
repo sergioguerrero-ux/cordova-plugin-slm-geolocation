@@ -1,10 +1,12 @@
 import CoreLocation
+import UIKit
 
 @objc(SLMGeolocation) class SLMGeolocation: CDVPlugin, CLLocationManagerDelegate {
 
     private var locationManager: CLLocationManager?
     private var currentPositionCallbackId: String?
     private var watchCallbackId: String?
+    private var permissionCallbackId: String?
     private var pendingAction: String?
 
     override func pluginInitialize() {
@@ -79,20 +81,123 @@ import CoreLocation
         commandDelegate.send(result, callbackId: command.callbackId)
     }
 
+    // MARK: - requestPermission
+
+    @objc(requestPermission:)
+    func requestPermission(command: CDVInvokedUrlCommand) {
+        let status = CLLocationManager.authorizationStatus()
+
+        switch status {
+        case .notDetermined:
+            // Primer intento: mostrar popup nativo
+            permissionCallbackId = command.callbackId
+            pendingAction = "requestPermission"
+            locationManager?.requestWhenInUseAuthorization()
+
+        case .denied, .restricted:
+            // Ya fue denegado: abrir Settings de la app
+            if let settingsUrl = URL(string: UIApplication.openSettingsURLString) {
+                DispatchQueue.main.async {
+                    UIApplication.shared.open(settingsUrl)
+                }
+            }
+
+            let info: [String: Any] = [
+                "status": "denied",
+                "openedSettings": true,
+                "message": "Permiso denegado. Se abrió Configuración para que lo actives manualmente."
+            ]
+            let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+            commandDelegate.send(result, callbackId: command.callbackId)
+
+        case .authorizedWhenInUse:
+            let info: [String: Any] = [
+                "status": "authorizedWhenInUse",
+                "openedSettings": false,
+                "message": "Permiso ya concedido (en uso)"
+            ]
+            let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+            commandDelegate.send(result, callbackId: command.callbackId)
+
+        case .authorizedAlways:
+            let info: [String: Any] = [
+                "status": "authorizedAlways",
+                "openedSettings": false,
+                "message": "Permiso ya concedido (siempre)"
+            ]
+            let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+            commandDelegate.send(result, callbackId: command.callbackId)
+
+        @unknown default:
+            let info: [String: Any] = [
+                "status": "unknown",
+                "openedSettings": false,
+                "message": "Estado desconocido"
+            ]
+            let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+            commandDelegate.send(result, callbackId: command.callbackId)
+        }
+    }
+
+    // MARK: - getPermissionStatus
+
+    @objc(getPermissionStatus:)
+    func getPermissionStatus(command: CDVInvokedUrlCommand) {
+        let status = CLLocationManager.authorizationStatus()
+        let locationServicesEnabled = CLLocationManager.locationServicesEnabled()
+
+        var statusString = "unknown"
+        switch status {
+        case .notDetermined:        statusString = "notDetermined"
+        case .denied:               statusString = "denied"
+        case .restricted:           statusString = "restricted"
+        case .authorizedWhenInUse:  statusString = "authorizedWhenInUse"
+        case .authorizedAlways:     statusString = "authorizedAlways"
+        @unknown default:           statusString = "unknown"
+        }
+
+        let info: [String: Any] = [
+            "status": statusString,
+            "locationServicesEnabled": locationServicesEnabled,
+            "canRequest": status == .notDetermined
+        ]
+
+        let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+        commandDelegate.send(result, callbackId: command.callbackId)
+    }
+
+    // MARK: - openLocationSettings
+
+    @objc(openLocationSettings:)
+    func openLocationSettings(command: CDVInvokedUrlCommand) {
+        // En iOS no se puede abrir directamente Location Services,
+        // pero sí los settings generales de la app
+        if let settingsUrl = URL(string: UIApplication.openSettingsURLString) {
+            DispatchQueue.main.async {
+                UIApplication.shared.open(settingsUrl)
+            }
+        }
+
+        let info: [String: Any] = [
+            "opened": true,
+            "message": "Se abrió la configuración de la app"
+        ]
+        let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+        commandDelegate.send(result, callbackId: command.callbackId)
+    }
+
     // MARK: - CLLocationManagerDelegate
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         let positionData = buildPositionData(location)
 
-        // Single request (getCurrentPosition)
         if let callbackId = currentPositionCallbackId {
             let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: positionData)
             commandDelegate.send(result, callbackId: callbackId)
             currentPositionCallbackId = nil
         }
 
-        // Continuous tracking (watchPosition)
         if let callbackId = watchCallbackId {
             let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: positionData)
             result?.setKeepCallbackAs(true)
@@ -113,8 +218,34 @@ import CoreLocation
         }
     }
 
-    // Compatible con iOS 11+ (usa el delegate method antiguo)
     func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
+        // Manejar requestPermission callback
+        if pendingAction == "requestPermission", let callbackId = permissionCallbackId {
+            var statusString = "unknown"
+            switch status {
+            case .notDetermined:        statusString = "notDetermined"
+            case .denied:               statusString = "denied"
+            case .restricted:           statusString = "restricted"
+            case .authorizedWhenInUse:  statusString = "authorizedWhenInUse"
+            case .authorizedAlways:     statusString = "authorizedAlways"
+            @unknown default:           statusString = "unknown"
+            }
+
+            let info: [String: Any] = [
+                "status": statusString,
+                "openedSettings": false,
+                "message": status == .authorizedWhenInUse || status == .authorizedAlways
+                    ? "Permiso concedido"
+                    : "Permiso denegado por el usuario"
+            ]
+            let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: info)
+            commandDelegate.send(result, callbackId: callbackId)
+            permissionCallbackId = nil
+            pendingAction = nil
+            return
+        }
+
+        // Manejar getCurrentPosition / watchPosition pendientes
         guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
 
         if pendingAction == "getCurrentPosition" && currentPositionCallbackId != nil {
