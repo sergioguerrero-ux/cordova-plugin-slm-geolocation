@@ -9,6 +9,8 @@ import UIKit
     private var permissionCallbackId: String?
     private var pendingAction: String?
 
+    private var isOneShot = false
+
     override func pluginInitialize() {
         locationManager = CLLocationManager()
         locationManager?.delegate = self
@@ -25,7 +27,7 @@ import UIKit
         if let highAccuracy = options["enableHighAccuracy"] as? Bool, highAccuracy {
             locationManager?.desiredAccuracy = kCLLocationAccuracyBest
         } else {
-            locationManager?.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            locationManager?.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         }
 
         let status = CLLocationManager.authorizationStatus()
@@ -37,7 +39,11 @@ import UIKit
             sendError("Permiso de ubicación denegado. Actívalo en Configuración.", callbackId: command.callbackId)
             currentPositionCallbackId = nil
         } else {
-            locationManager?.requestLocation()
+            // startUpdatingLocation es mucho mas rapido que requestLocation
+            // porque retorna la primera ubicacion disponible (incluso cacheada)
+            // en vez de esperar a que cumpla el desiredAccuracy
+            isOneShot = true
+            locationManager?.startUpdatingLocation()
         }
     }
 
@@ -196,6 +202,12 @@ import UIKit
             let result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: positionData)
             commandDelegate.send(result, callbackId: callbackId)
             currentPositionCallbackId = nil
+
+            // Si fue one-shot (getCurrentPosition), parar updates si no hay watch activo
+            if isOneShot && watchCallbackId == nil {
+                locationManager?.stopUpdatingLocation()
+            }
+            isOneShot = false
         }
 
         if let callbackId = watchCallbackId {
@@ -249,7 +261,8 @@ import UIKit
         guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
 
         if pendingAction == "getCurrentPosition" && currentPositionCallbackId != nil {
-            manager.requestLocation()
+            isOneShot = true
+            manager.startUpdatingLocation()
         }
         if pendingAction == "watchPosition" && watchCallbackId != nil {
             manager.startUpdatingLocation()

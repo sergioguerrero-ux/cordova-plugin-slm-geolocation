@@ -92,19 +92,41 @@ public class SLMGeolocation extends CordovaPlugin {
 
     private void fetchCurrentPosition() {
         try {
-            int priority = getHighAccuracy() ? Priority.PRIORITY_HIGH_ACCURACY : Priority.PRIORITY_BALANCED_POWER_ACCURACY;
-
-            fusedLocationClient.getCurrentLocation(priority, null)
-                    .addOnSuccessListener(cordova.getActivity(), location -> {
-                        if (location != null) {
-                            sendPosition(location, currentPositionCallback, false);
-                        } else {
-                            currentPositionCallback.error("No se pudo obtener la ubicación.");
+            // Intentar primero con ubicacion cacheada (instantaneo)
+            fusedLocationClient.getLastLocation()
+                    .addOnSuccessListener(cordova.getActivity(), cachedLocation -> {
+                        if (cachedLocation != null) {
+                            // Ubicacion cacheada disponible y reciente (menos de 60s)
+                            long age = System.currentTimeMillis() - cachedLocation.getTime();
+                            if (age < 60000) {
+                                Log.d(TAG, "Using cached location (age=" + age + "ms)");
+                                sendPosition(cachedLocation, currentPositionCallback, false);
+                                currentPositionCallback = null;
+                                return;
+                            }
                         }
-                        currentPositionCallback = null;
+
+                        // Sin cache reciente, pedir ubicacion fresca
+                        Log.d(TAG, "No recent cached location, requesting fresh...");
+                        int priority = getHighAccuracy() ? Priority.PRIORITY_HIGH_ACCURACY : Priority.PRIORITY_LOW_POWER;
+
+                        fusedLocationClient.getCurrentLocation(priority, null)
+                                .addOnSuccessListener(cordova.getActivity(), location -> {
+                                    if (location != null) {
+                                        sendPosition(location, currentPositionCallback, false);
+                                    } else {
+                                        currentPositionCallback.error("No se pudo obtener la ubicación.");
+                                    }
+                                    currentPositionCallback = null;
+                                })
+                                .addOnFailureListener(cordova.getActivity(), e -> {
+                                    Log.e(TAG, "getCurrentPosition error: " + e.getMessage());
+                                    currentPositionCallback.error("Error al obtener ubicación: " + e.getMessage());
+                                    currentPositionCallback = null;
+                                });
                     })
                     .addOnFailureListener(cordova.getActivity(), e -> {
-                        Log.e(TAG, "getCurrentPosition error: " + e.getMessage());
+                        Log.e(TAG, "getLastLocation error: " + e.getMessage());
                         currentPositionCallback.error("Error al obtener ubicación: " + e.getMessage());
                         currentPositionCallback = null;
                     });
